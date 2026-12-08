@@ -3,6 +3,34 @@ import streamlit as st
 import openai
 import datetime
 
+# ---------- Gradient CSS ----------
+st.markdown(
+    """
+    <style>
+    /* Full‑screen gradient background */
+    .stApp {
+        background: linear-gradient(135deg, #1e90ff, #000000);
+        color: #f0f0f0;          /* Light text for contrast */
+    }
+    /* Optional: make input boxes and buttons slightly transparent */
+    .stTextInput > div > div,
+    .stButton button {
+        background: rgba(255, 255, 255, 0.08);
+        color: #f0f0f0;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+    /* Darken the chat messages for readability */
+    .stChatMessage[data-role="assistant"] {
+        background: rgba(0, 0, 0, 0.2);
+    }
+    .stChatMessage[data-role="user"] {
+        background: rgba(30, 144, 255, 0.2);
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # ---------- Setup ----------
 st.set_page_config(page_title="ProAction Chatbot", layout="wide")
 openai.api_key = st.secrets["OPENAI_API_KEY"]
@@ -30,7 +58,6 @@ for key in ("history", "overview"):
 # ---------- Sidebar ----------
 with st.sidebar:
     st.title("⚙️ Settings")
-    st.subheader("Chat")
     st.radio(
         "Show timestamps in overview",
         ("Yes", "No"),
@@ -54,17 +81,10 @@ with st.form("action_form", clear_on_submit=True):
     submitted = st.form_submit_button("Run Action")
 
     if submitted and user_input.strip():
-        # Log user message
         st.session_state.history.append({"role": "user", "content": user_input})
-
-        # Show spinner while waiting
         with st.spinner("Thinking…"):
             action_output = run_action(user_input)
-
-        # Log assistant reply
         st.session_state.history.append({"role": "assistant", "content": action_output})
-
-        # Update overview
         st.session_state.overview.append(
             {
                 "timestamp": datetime.datetime.now().isoformat(),
@@ -72,7 +92,6 @@ with st.form("action_form", clear_on_submit=True):
                 "response": action_output,
             }
         )
-        # Refresh the chat
         st.experimental_rerun()
 
 # Overview
