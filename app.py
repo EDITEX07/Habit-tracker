@@ -1,6 +1,6 @@
 # app.py
 import streamlit as st
-import openai
+from openai import OpenAI
 import datetime
 
 # ---------- Gradient CSS ----------
@@ -30,12 +30,12 @@ st.markdown(
 
 # ---------- Setup ----------
 st.set_page_config(page_title="ProAction Chatbot", layout="wide")
-openai.api_key = st.secrets["OPENAI_API_KEY"]
+client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
 
 # ---------- Helper ----------
 def run_action(prompt: str) -> str:
     try:
-        resp = openai.ChatCompletion.create(
+        resp = client.chat.completions.create(
             model="gpt-4o-mini",
             messages=[
                 {"role": "system", "content": "You are a professional assistant that executes user requests and returns a concise summary."},
