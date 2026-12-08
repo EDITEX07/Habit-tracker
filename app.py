@@ -7,19 +7,16 @@ import datetime
 st.markdown(
     """
     <style>
-    /* Full‑screen gradient background */
     .stApp {
         background: linear-gradient(135deg, #1e90ff, #000000);
-        color: #f0f0f0;          /* Light text for contrast */
+        color: #f0f0f0;
     }
-    /* Optional: make input boxes and buttons slightly transparent */
     .stTextInput > div > div,
     .stButton button {
         background: rgba(255, 255, 255, 0.08);
         color: #f0f0f0;
         border: 1px solid rgba(255, 255, 255, 0.2);
     }
-    /* Darken the chat messages for readability */
     .stChatMessage[data-role="assistant"] {
         background: rgba(0, 0, 0, 0.2);
     }
@@ -50,6 +47,15 @@ def run_action(prompt: str) -> str:
     except Exception as e:
         return f"[Error] {e}"
 
+# ---------- Safe rerun helper ----------
+def _safe_rerun():
+    if hasattr(st, "rerun"):
+        st.rerun()
+    elif hasattr(st, "experimental_rerun"):
+        st.experimental_rerun()
+    else:
+        st.warning("Automatic app refresh not supported in this Streamlit version.")
+
 # ---------- Session state ----------
 for key in ("history", "overview"):
     if key not in st.session_state:
@@ -75,16 +81,25 @@ for msg in st.session_state.history:
     with st.chat_message(msg["role"]):
         st.write(msg["content"])
 
-# Input
+# Input form
 with st.form("action_form", clear_on_submit=True):
-    user_input = st.text_input("Your request:", placeholder="e.g. Schedule a meeting with the team")
+    user_input = st.text_input(
+        "Your request:", placeholder="e.g. Schedule a meeting with the team"
+    )
     submitted = st.form_submit_button("Run Action")
 
     if submitted and user_input.strip():
+        # Log user message
         st.session_state.history.append({"role": "user", "content": user_input})
+
+        # Run the AI action
         with st.spinner("Thinking…"):
             action_output = run_action(user_input)
+
+        # Log assistant reply
         st.session_state.history.append({"role": "assistant", "content": action_output})
+
+        # Update overview
         st.session_state.overview.append(
             {
                 "timestamp": datetime.datetime.now().isoformat(),
@@ -92,9 +107,11 @@ with st.form("action_form", clear_on_submit=True):
                 "response": action_output,
             }
         )
-        st.experimental_rerun()
 
-# Overview
+        # Refresh UI
+        _safe_rerun()
+
+# ---------- Overview ----------
 st.markdown("---")
 st.subheader("📈 Overview")
 if st.session_state.overview:
