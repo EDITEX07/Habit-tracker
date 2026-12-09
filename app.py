@@ -1,49 +1,38 @@
-# ------------------------------------------------------------------
-# 0️⃣  Imports & constants
-# ------------------------------------------------------------------
+# app.py
+# -------------
+# Streamlit habit‑tracker with AI chat
+# ------------------------------------
+# Dependencies: streamlit, openai, pytz, python‑dateutil, uuid
+# ------------------------------------
+
 import streamlit as st
-import openai
+from datetime import datetime
 import uuid
+import pytz
 import json
 import os
-from datetime import datetime
-import pytz
+import openai
 
 # ------------------------------------------------------------------
-# 1️⃣  OpenAI helper
+# 1️⃣  Configuration & helpers
 # ------------------------------------------------------------------
-def ask_openai(prompt: str, model: str = "gpt-4o-mini", max_tokens: int = 4096, temperature: float = 0.7) -> str:
-    try:
-        # New OpenAI API (>=1.0.0)
-        response = openai.ChatCompletion.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=max_tokens,
-            temperature=temperature,
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        return f"⚠️ Error: {e}"
+DATA_FILE = "habits.json"
 
-# ------------------------------------------------------------------
-# 2️⃣  Habit persistence helpers
-# ------------------------------------------------------------------
-HABITS_FILE = "habits.json"
-
-def load_habits() -> list:
-    if not os.path.exists(HABITS_FILE):
+def load_habits():
+    if not os.path.isfile(DATA_FILE):
         return []
-    with open(HABITS_FILE, "r", encoding="utf-8") as f:
+    with open(DATA_FILE, "r", encoding="utf‑8") as f:
         return json.load(f)
 
-def save_habits(habits: list):
-    with open(HABITS_FILE, "w", encoding="utf-8") as f:
+def save_habits(habits):
+    with open(DATA_FILE, "w", encoding="utf‑8") as f:
         json.dump(habits, f, indent=2)
 
-def get_today() -> str:
-    return datetime.now(pytz.timezone("Asia/Kolkata")).strftime("%Y-%m-%d")
+def get_today():
+    tz = pytz.timezone("UTC")  # change to your local TZ if desired
+    return datetime.now(tz).strftime("%Y-%m-%d")
 
-def add_completion(habits: list, habit_id: str):
+def add_completion(habits, habit_id):
     for h in habits:
         if h["id"] == habit_id:
             today = get_today()
@@ -51,8 +40,19 @@ def add_completion(habits: list, habit_id: str):
                 h.setdefault("completed", []).append(today)
             break
 
+def ask_openai(prompt, max_tokens=400):
+    try:
+        resp = openai.ChatCompletion.create(
+            model="gpt-4o-mini",
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=max_tokens,
+        )
+        return resp.choices[0].message.content.strip()
+    except Exception as e:
+        return f"⚠️ {e}"
+
 # ------------------------------------------------------------------
-# 3️⃣  Session state initialization
+# 2️⃣  Streamlit session state
 # ------------------------------------------------------------------
 if "habits" not in st.session_state:
     st.session_state.habits = load_habits()
@@ -60,45 +60,61 @@ if "new_habit" not in st.session_state:
     st.session_state.new_habit = False
 
 # ------------------------------------------------------------------
-# 4️⃣  Custom CSS (embedded)
+# 3️⃣  Page layout (dark theme)
 # ------------------------------------------------------------------
+st.set_page_config(
+    page_title="Habit Tracker & AI",
+    layout="centered",
+    initial_sidebar_state="collapsed",
+    page_icon="🏠",
+)
+
 st.markdown(
     """
     <style>
-    body {font-family:system-ui, sans-serif;background:#0a0a0a;color:#e0e0e0;}
-    .progress-ring {position:relative;width:120px;height:120px;margin:auto;}
-    .progress-ring .bg {fill:none;stroke:#333;stroke-width:8;}
-    .progress-ring .progress {fill:none;stroke:#2ecc71;stroke-width:8;stroke-linecap:round;}
-    .glass-card {background:rgba(255,255,255,0.08);border-radius:12px;padding:12px;margin:8px 0;}
-    .habit-header {display:flex;justify-content:space-between;align-items:center;}
-    .habit-title {font-weight:600;}
-    .habit-category {font-size:0.9rem;color:#bbb;}
-    .habit-btn {background:#2ecc71;border:none;color:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;}
-    .habit-btn:hover {background:#27ae60;}
-    .bottom-nav {position:fixed;bottom:0;left:0;width:100%;background:#1a1a1a;display:flex;justify-content:space-around;padding:12px 0;}
-    .nav-item {color:#bbb;font-size:1.8rem;cursor:pointer;}
-    .nav-item:hover {color:#fff;}
+    body {background:#121212;color:#e0e0e0;}
+    .stButton>button {background:#1e88e5;color:white;}
+    .stTextArea textarea {background:#1e1e1e;color:white;}
+    .glass-card {background:rgba(255,255,255,0.05);border-radius:12px;padding:12px;margin:8px 0;}
+    .habit-header{display:flex;justify-content:space-between;align-items:center;}
+    .habit-title{font-weight:600;font-size:1.1rem;}
+    .habit-category{font-size:0.85rem;color:#aaa;}
+    .progress-ring{position:relative;width:120px;height:120px;margin:auto;}
+    .progress-ring circle{fill:none;stroke-width:12;}
+    .progress-ring .bg{stroke:#444;}
+    .progress-ring .progress{stroke:#4caf50;}
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 # ------------------------------------------------------------------
-# 5️⃣  Header
+# 4️⃣  Header
 # ------------------------------------------------------------------
 now = datetime.now()
-greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+greet = (
+    "Good morning"
+    if now.hour < 12
+    else "Good afternoon"
+    if now.hour < 18
+    else "Good evening"
+)
 st.markdown(f"<h1 style='text-align:center;'>{greet}!</h1>", unsafe_allow_html=True)
-st.markdown(f"<h3 style='text-align:center;'>{now.strftime('%A, %B %d, %Y')}</h3>", unsafe_allow_html=True)
+st.markdown(
+    f"<h3 style='text-align:center;'>{now.strftime('%A, %B %d, %Y')}</h3>",
+    unsafe_allow_html=True,
+)
 
 # ------------------------------------------------------------------
-# 6️⃣  Progress ring
+# 5️⃣  Progress ring
 # ------------------------------------------------------------------
 def completion_percent(habits):
     if not habits:
         return 0
     total = len(habits)
-    completed = sum(1 for h in habits if get_today() in h.get("completed", []))
+    completed = sum(
+        1 for h in habits if get_today() in h.get("completed", [])
+    )
     return int(completed / total * 100)
 
 percent = completion_percent(st.session_state.habits)
@@ -116,7 +132,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 7️⃣  Habit list
+# 6️⃣  Habit list
 # ------------------------------------------------------------------
 st.markdown("<h2>My Habits</h2>", unsafe_allow_html=True)
 for h in st.session_state.habits:
@@ -137,15 +153,29 @@ for h in st.session_state.habits:
     )
 
 # ------------------------------------------------------------------
-# 8️⃣  Add‑habit form
+# 7️⃣  Add‑habit form
 # ------------------------------------------------------------------
 if st.session_state.new_habit:
     with st.expander("Add New Habit", expanded=True):
         name = st.text_input("Habit name")
-        category = st.selectbox("Category", ["Fitness","Study","Productivity","Health","Reading","Personal Growth","Sleep","Custom"])
+        category = st.selectbox(
+            "Category",
+            [
+                "Fitness",
+                "Study",
+                "Productivity",
+                "Health",
+                "Reading",
+                "Personal Growth",
+                "Sleep",
+                "Custom",
+            ],
+        )
         if st.button("Save"):
             new_id = str(uuid.uuid4())
-            st.session_state.habits.append({"id": new_id, "name": name, "category": category, "completed": []})
+            st.session_state.habits.append(
+                {"id": new_id, "name": name, "category": category, "completed": []}
+            )
             save_habits(st.session_state.habits)
             st.session_state.new_habit = False
             st.rerun()
@@ -154,35 +184,33 @@ else:
         st.session_state.new_habit = True
 
 # ------------------------------------------------------------------
-# 9️⃣  Chat with the AI
+# 8️⃣  Chat with the AI
 # ------------------------------------------------------------------
 st.markdown("<h2>Chat with the AI</h2>", unsafe_allow_html=True)
 prompt = st.text_area("Ask me anything…", height=80)
 if st.button("Send"):
     with st.spinner("Thinking…"):
-        answer = ask_openai(prompt, max_tokens=4096)
+        answer = ask_openai(prompt, max_tokens=400)
     st.success(answer)
 
 # ------------------------------------------------------------------
-# 🔟  Bottom navigation (demo)
+# 9️⃣  Bottom navigation (demo)
 # ------------------------------------------------------------------
 st.markdown(
     """
-    <div class="bottom-nav">
-        <div class="nav-item" onclick="location.reload();">🏠</div>
-        <div class="nav-item" onclick="alert('My Habits');">📋</div>
-        <div class="nav-item" onclick="alert('Analytics');">📈</div>
-        <div class="nav-item" onclick="alert('Calendar');">📅</div>
-        <div class="nav-item" onclick="alert('Profile');">👤</div>
+    <div style="display:flex;justify-content:center;margin-top:20px;">
+        <button onclick="location.reload();" style="margin:0 8px;">🏠 Home</button>
+        <button style="margin:0 8px;">📋 My Habits</button>
+        <button style="margin:0 8px;">📈 Analytics</button>
+        <button style="margin:0 8px;">📅 Calendar</button>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
 # ------------------------------------------------------------------
-# 1️⃣  Handle habit completion via custom endpoint
+# 🔟  Handle habit completion via custom endpoint
 # ------------------------------------------------------------------
-# Safe extraction of query params – works even on older Streamlit releases
 try:
     query_params = st.experimental_get_query_params()
 except AttributeError:
@@ -193,5 +221,5 @@ if event and event.startswith("complete_"):
     habit_id = event.split("_")[1]
     add_completion(st.session_state.habits, habit_id)
     save_habits(st.session_state.habits)
-    st.experimental_set_query_params()   # clear the event
+    st.experimental_set_query_params()  # clear the event
     st.rerun()
