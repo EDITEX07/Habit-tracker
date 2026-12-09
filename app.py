@@ -1,53 +1,34 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 # app.py
-
+# -------------------------------------------------------------
+# A Streamlit habit‑tracker + AI chat demo.
+# -------------------------------------------------------------
 import os
 import json
 import uuid
-from datetime import datetime
+import pathlib
+from datetime import datetime, date
+
 import streamlit as st
 import openai
 
 # ------------------------------------------------------------------
-# 1️⃣  OpenAI setup
+# 0️⃣  Configuration & helpers
 # ------------------------------------------------------------------
-openai.api_key = os.getenv("OPENAI_API_KEY")
-if not openai.api_key:
-    st.error("❌ OpenAI API key not found. Set the OPENAI_API_KEY env variable.")
-    st.stop()
+DATA_FILE = pathlib.Path(__file__).parent / "habits.json"
 
-def ask_openai(prompt: str, model: str = "gpt-4o-mini", max_tokens: int = 2048) -> str:
-    """Send a prompt to OpenAI and return the assistant’s reply."""
-    try:
-        resp = openai.ChatCompletion.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=max_tokens,
-            temperature=0.7,
-        )
-        return resp.choices[0].message.content.strip()
-    except Exception as e:
-        return f"❌ Error calling OpenAI: {e}"
+def load_habits():
+    if DATA_FILE.exists():
+        return json.loads(DATA_FILE.read_text(encoding="utf-8"))
+    return []
 
-# ------------------------------------------------------------------
-# 2️⃣  Habit‑tracker helpers
-# ------------------------------------------------------------------
-DATA_FILE = "habits.json"
-
-def load_habits() -> list:
-    if not os.path.exists(DATA_FILE):
-        return []
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def save_habits(habits: list) -> None:
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
-        json.dump(habits, f, indent=2, ensure_ascii=False)
+def save_habits(habits):
+    DATA_FILE.write_text(json.dumps(habits, indent=2), encoding="utf-8")
 
 def get_today() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return date.today().isoformat()
 
-def add_completion(habits: list, habit_id: str) -> None:
+def add_completion(habits, habit_id):
     for h in habits:
         if h["id"] == habit_id:
             today = get_today()
@@ -56,44 +37,37 @@ def add_completion(habits: list, habit_id: str) -> None:
             break
 
 # ------------------------------------------------------------------
-# 3️⃣  Streamlit UI
+# 1️⃣  OpenAI chat helper (new syntax)
 # ------------------------------------------------------------------
-st.set_page_config(page_title="Habit Tracker + AI", layout="wide")
+def ask_openai(prompt: str, *, model="gpt-4o-mini", max_tokens=4096, temperature=0.7) -> str:
+    # API key from env var or hard‑code (not recommended for prod)
+    openai.api_key = os.getenv("OPENAI_API_KEY", "YOUR_API_KEY")
 
-# --- Load or init data -------------------------------------------
+    response = openai.ChatCompletion.create(
+        model=model,
+        messages=[{"role": "user", "content": prompt}],
+        max_tokens=max_tokens,
+        temperature=temperature,
+    )
+    return response.choices[0].message.content.strip()
+
+# ------------------------------------------------------------------
+# 2️⃣  Streamlit session state
+# ------------------------------------------------------------------
 if "habits" not in st.session_state:
     st.session_state.habits = load_habits()
 if "new_habit" not in st.session_state:
     st.session_state.new_habit = False
 
-# --- Styling ------------------------------------------------------
-st.markdown(
-    """
-    <style>
-    body {font-family:system-ui, sans-serif;background:#0e1117;color:#e8e6ed;}
-    .glass-card {background:rgba(255,255,255,0.07);border-radius:12px;padding:16px;margin:8px 0;}
-    .habit-header {display:flex;justify-content:space-between;align-items:center;}
-    .habit-title {font-size:1.2rem;font-weight:600;}
-    .habit-category {font-size:0.9rem;color:#aaa;}
-    .habit-btn {background:#1677ff;color:#fff;border:none;padding:6px 12px;border-radius:6px;}
-    .habit-btn:hover {background:#0052cc;}
-    .progress-ring {position:relative;width:120px;height:120px;margin:auto;}
-    .progress-ring svg {transform:rotate(-90deg);}
-    .progress-ring circle {stroke-width:12;fill:none;}
-    .progress-ring .bg {stroke:#333;}
-    .progress-ring .progress {stroke:#00ff7f;stroke-dasharray:339.292;}
-    .bottom-nav {position:fixed;bottom:0;left:0;right:0;background:rgba(3,5,11,0.8);display:flex;justify-content:space-around;padding:12px 0;backdrop-filter:blur(10px);}
-    .nav-item {color:#1677ff;font-size:1.2rem;cursor:pointer;}
-    .nav-item:hover {color:#fff;}
-    </style>
-    """,
-    unsafe_allow_html=True,
-)
+# ------------------------------------------------------------------
+# 3️⃣  Page layout
+# ------------------------------------------------------------------
+st.set_page_config(page_title="Habit Tracker + AI", layout="centered")
 
 # --- Header -------------------------------------------------------
 now = datetime.now()
-greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
-st.markdown(f"<h1 style='text-align:center;'>{greet}!</h1>", unsafe_allow_html=True)
+greeting = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+st.markdown(f"<h1 style='text-align:center;'>{greeting}!</h1>", unsafe_allow_html=True)
 st.markdown(f"<h3 style='text-align:center;'>{now.strftime('%A, %B %d, %Y')}</h3>", unsafe_allow_html=True)
 
 # --- Progress ring ------------------------------------------------
@@ -181,11 +155,35 @@ st.markdown(
 # ------------------------------------------------------------------
 # 6️⃣  Handle habit completion via custom endpoint
 # ------------------------------------------------------------------
-if st.experimental_get_query_params().get("event"):
-    event = st.experimental_get_query_params()["event"][0]
-    if event.startswith("complete_"):
-        habit_id = event.split("_")[1]
-        add_completion(st.session_state.habits, habit_id)
-        save_habits(st.session_state.habits)
-        st.experimental_set_query_params()  # clear query
-        st.rerun()
+query = st.experimental_get_query_params()
+event = query.get("event", [None])[0]          # safe extraction
+if event and event.startswith("complete_"):
+    habit_id = event.split("_")[1]
+    add_completion(st.session_state.habits, habit_id)
+    save_habits(st.session_state.habits)
+    st.experimental_set_query_params()        # clear query
+    st.rerun()
+
+# ------------------------------------------------------------------
+# 7️⃣  Custom CSS (embedded for self‑contained demo)
+# ------------------------------------------------------------------
+st.markdown(
+    """
+    <style>
+    body {font-family:system-ui, sans-serif;background:#0a0a0a;color:#e0e0e0;}
+    .progress-ring {position:relative;width:120px;height:120px;margin:auto;}
+    .progress-ring .bg {fill:none;stroke:#333;stroke-width:8;}
+    .progress-ring .progress {fill:none;stroke:#2ecc71;stroke-width:8;stroke-linecap:round;}
+    .glass-card {background:rgba(255,255,255,0.08);border-radius:12px;padding:12px;margin:8px 0;}
+    .habit-header {display:flex;justify-content:space-between;align-items:center;}
+    .habit-title {font-weight:600;}
+    .habit-category {font-size:0.9rem;color:#bbb;}
+    .habit-btn {background:#2ecc71;border:none;color:#fff;padding:6px 12px;border-radius:6px;cursor:pointer;}
+    .habit-btn:hover {background:#27ae60;}
+    .bottom-nav {position:fixed;bottom:0;left:0;width:100%;background:#1a1a1a;display:flex;justify-content:space-around;padding:12px 0;}
+    .nav-item {color:#bbb;font-size:1.8rem;cursor:pointer;}
+    .nav-item:hover {color:#fff;}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
