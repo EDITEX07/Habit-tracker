@@ -1,5 +1,20 @@
-streamlit
-pandas
-plotly
-openpyxl
-openai
+# Core framework
+streamlit>=1.32.0
+
+# OpenAI API
+openai>=1.0.0
+
+# Time‑zone handling
+pytz>=2024.1
+
+# Date utilities (used for `get_today()`)
+python-dateutil>=2.9.0
+
+# Optional – for UUID generation (standard library, but listed for clarity)
+# uuid is part of the stdlib – no extra install needed
+
+# For JSON persistence (standard library – no extra install)
+# json, os – no entry needed
+
+# Pin the OpenAI version if you want to keep the legacy interface:
+# openai==0.28   # uncomment only if you need the old `ChatCompletion` API
