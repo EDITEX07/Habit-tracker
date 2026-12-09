@@ -1,152 +1,191 @@
+#!/usr/bin/env python
 # app.py
+
+import os
+import json
+import uuid
+from datetime import datetime
 import streamlit as st
-from openai import OpenAI
-import datetime
+import openai
 
-# ---------- Page & Theme ----------
-st.set_page_config(page_title="ProAction Chatbot", layout="wide")
-client = OpenAI(api_key=st.secrets["OPENAI_API_KEY"])
+# ------------------------------------------------------------------
+# 1️⃣  OpenAI setup
+# ------------------------------------------------------------------
+openai.api_key = os.getenv("OPENAI_API_KEY")
+if not openai.api_key:
+    st.error("❌ OpenAI API key not found. Set the OPENAI_API_KEY env variable.")
+    st.stop()
 
-# ---------- CSS (dark‑gradient, professional) ----------
+def ask_openai(prompt: str, model: str = "gpt-4o-mini", max_tokens: int = 2048) -> str:
+    """Send a prompt to OpenAI and return the assistant’s reply."""
+    try:
+        resp = openai.ChatCompletion.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt}],
+            max_tokens=max_tokens,
+            temperature=0.7,
+        )
+        return resp.choices[0].message.content.strip()
+    except Exception as e:
+        return f"❌ Error calling OpenAI: {e}"
+
+# ------------------------------------------------------------------
+# 2️⃣  Habit‑tracker helpers
+# ------------------------------------------------------------------
+DATA_FILE = "habits.json"
+
+def load_habits() -> list:
+    if not os.path.exists(DATA_FILE):
+        return []
+    with open(DATA_FILE, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def save_habits(habits: list) -> None:
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(habits, f, indent=2, ensure_ascii=False)
+
+def get_today() -> str:
+    return datetime.now().strftime("%Y-%m-%d")
+
+def add_completion(habits: list, habit_id: str) -> None:
+    for h in habits:
+        if h["id"] == habit_id:
+            today = get_today()
+            if today not in h.get("completed", []):
+                h.setdefault("completed", []).append(today)
+            break
+
+# ------------------------------------------------------------------
+# 3️⃣  Streamlit UI
+# ------------------------------------------------------------------
+st.set_page_config(page_title="Habit Tracker + AI", layout="wide")
+
+# --- Load or init data -------------------------------------------
+if "habits" not in st.session_state:
+    st.session_state.habits = load_habits()
+if "new_habit" not in st.session_state:
+    st.session_state.new_habit = False
+
+# --- Styling ------------------------------------------------------
 st.markdown(
     """
     <style>
-    /* Global background */
-    .stApp {
-        background: linear-gradient(135deg, #0a0a0a, #000000);
-        color: #eaeaea;
-    }
-
-    /* Chat messages */
-    .stChatMessage[data-role="user"] {
-        background: linear-gradient(135deg, #1e1e1e, #2c2c2c);
-        color: #ffffff;
-        border-radius: 8px;
-        padding: 12px;
-    }
-    .stChatMessage[data-role="assistant"] {
-        background: linear-gradient(135deg, #1a1a1a, #2f2f2f);
-        color: #dcdcdc;
-        border-radius: 8px;
-        padding: 12px;
-    }
-
-    /* Input & button */
-    .stTextInput > div > div {
-        background: linear-gradient(135deg, #222222, #333333);
-        color: #ffffff;
-        border: 1px solid #444444;
-        border-radius: 4px;
-    }
-    .stButton button {
-        background: linear-gradient(135deg, #444444, #555555);
-        color: #ffffff;
-        border: none;
-        border-radius: 4px;
-        font-weight: 600;
-        padding: 8px 16px;
-    }
-    .stButton button:hover {
-        background: linear-gradient(135deg, #555555, #666666);
-    }
-
-    /* Overview cards */
-    .overview-card {
-        background: linear-gradient(135deg, #1c1c1c, #2b2b2b);
-        color: #dcdcdc;
-        border-radius: 8px;
-        padding: 12px;
-        margin-bottom: 8px;
-    }
-
-    /* Sidebar */
-    .stSidebar .sidebar-content {
-        background: linear-gradient(135deg, #0d0d0d, #1b1b1b);
-        color: #ffffff;
-    }
+    body {font-family:system-ui, sans-serif;background:#0e1117;color:#e8e6ed;}
+    .glass-card {background:rgba(255,255,255,0.07);border-radius:12px;padding:16px;margin:8px 0;}
+    .habit-header {display:flex;justify-content:space-between;align-items:center;}
+    .habit-title {font-size:1.2rem;font-weight:600;}
+    .habit-category {font-size:0.9rem;color:#aaa;}
+    .habit-btn {background:#1677ff;color:#fff;border:none;padding:6px 12px;border-radius:6px;}
+    .habit-btn:hover {background:#0052cc;}
+    .progress-ring {position:relative;width:120px;height:120px;margin:auto;}
+    .progress-ring svg {transform:rotate(-90deg);}
+    .progress-ring circle {stroke-width:12;fill:none;}
+    .progress-ring .bg {stroke:#333;}
+    .progress-ring .progress {stroke:#00ff7f;stroke-dasharray:339.292;}
+    .bottom-nav {position:fixed;bottom:0;left:0;right:0;background:rgba(3,5,11,0.8);display:flex;justify-content:space-around;padding:12px 0;backdrop-filter:blur(10px);}
+    .nav-item {color:#1677ff;font-size:1.2rem;cursor:pointer;}
+    .nav-item:hover {color:#fff;}
     </style>
     """,
     unsafe_allow_html=True,
 )
 
-# ---------- Helper ----------
-def run_action(prompt: str) -> str:
-    try:
-        resp = client.chat.completions.create(
-            model="gpt-4o-mini",
-            messages=[
-                {"role": "system",
-                 "content": "You are a professional assistant that executes user requests and returns a concise summary."},
-                {"role": "user", "content": prompt},
-            ],
-            temperature=0.2,
-        )
-        return resp.choices[0].message.content.strip()
-    except Exception as e:
-        return f"[Error] {e}"
+# --- Header -------------------------------------------------------
+now = datetime.now()
+greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+st.markdown(f"<h1 style='text-align:center;'>{greet}!</h1>", unsafe_allow_html=True)
+st.markdown(f"<h3 style='text-align:center;'>{now.strftime('%A, %B %d, %Y')}</h3>", unsafe_allow_html=True)
 
-# ---------- Session state ----------
-for key in ("history", "overview"):
-    if key not in st.session_state:
-        st.session_state[key] = []
+# --- Progress ring ------------------------------------------------
+def completion_percent(habits):
+    if not habits:
+        return 0
+    total = len(habits)
+    completed = sum(1 for h in habits if get_today() in h.get("completed", []))
+    return int(completed / total * 100)
 
-# ---------- Sidebar ----------
-with st.sidebar:
-    st.title("⚙️ Settings")
-    st.radio("Show timestamps", ("Yes", "No"), index=0, key="show_timestamps")
-    st.markdown("---")
-    st.info("No persistence yet. Add a DB or file if you need it.")
+percent = completion_percent(st.session_state.habits)
+st.markdown(
+    f"""
+    <div class="progress-ring">
+        <svg width="120" height="120">
+            <circle class="bg" cx="60" cy="60" r="54"/>
+            <circle class="progress" cx="60" cy="60" r="54" stroke-dasharray="339.292" stroke-dashoffset="{339.292 - percent/100*339.292}"/>
+        </svg>
+        <div style="position:absolute;top:0;left:0;width:120px;height:120px;display:flex;align-items:center;justify-content:center;font-size:1.5rem;font-weight:700;">{percent}%</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
-# ---------- Main ----------
-st.title("📊 ProAction Chatbot")
-
-# Chat panel
-for msg in st.session_state.history:
-    with st.chat_message(msg["role"]):
-        st.write(msg["content"])
-
-# Input form
-with st.form("action_form", clear_on_submit=True):
-    user_input = st.text_input(
-        "Your request:", placeholder="e.g. Schedule a meeting with the team"
+# --- Habit list ---------------------------------------------------
+st.markdown("<h2>My Habits</h2>", unsafe_allow_html=True)
+for h in st.session_state.habits:
+    completed_today = get_today() in h.get("completed", [])
+    st.markdown(
+        f"""
+        <div class="glass-card">
+            <div class="habit-header">
+                <div>
+                    <div class="habit-title">{h['name']}</div>
+                    <div class="habit-category">{h['category']}</div>
+                </div>
+                <button class="habit-btn" onclick="fetch('/_streamlit/events?event=complete_{h['id']}',{{method:'POST'}})">{'✓' if completed_today else 'Add'}</button>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
-    submitted = st.form_submit_button("Run Action")
 
-    if submitted and user_input.strip():
-        # Log user
-        st.session_state.history.append({"role": "user", "content": user_input})
-
-        # Run AI
-        with st.spinner("Thinking…"):
-            action_output = run_action(user_input)
-
-        # Log assistant
-        st.session_state.history.append({"role": "assistant", "content": action_output})
-
-        # Overview entry
-        st.session_state.overview.append(
-            {
-                "timestamp": datetime.datetime.now().isoformat(),
-                "request": user_input,
-                "response": action_output,
-            }
-        )
-        st.experimental_rerun()
-
-# ---------- Overview ----------
-st.markdown("---")
-st.subheader("📈 Overview")
-if st.session_state.overview:
-    for item in st.session_state.overview:
-        ts = (
-            item["timestamp"]
-            if st.session_state.show_timestamps == "Yes"
-            else ""
-        )
-        st.markdown(
-            f'<div class="overview-card"><strong>{ts}</strong> | '
-            f'<em>{item["request"]}</em> → {item["response"]}</div>',
-            unsafe_allow_html=True,
-        )
+# --- Add‑habit form -----------------------------------------------
+if st.session_state.new_habit:
+    with st.expander("Add New Habit", expanded=True):
+        name = st.text_input("Habit name")
+        category = st.selectbox("Category", ["Fitness","Study","Productivity","Health","Reading","Personal Growth","Sleep","Custom"])
+        if st.button("Save"):
+            new_id = str(uuid.uuid4())
+            st.session_state.habits.append({"id": new_id, "name": name, "category": category, "completed": []})
+            save_habits(st.session_state.habits)
+            st.session_state.new_habit = False
+            st.rerun()
 else:
-    st.info("No actions yet. Ask something and click **Run Action**.")
+    if st.button("Add Habit"):
+        st.session_state.new_habit = True
+
+# ------------------------------------------------------------------
+# 4️⃣  OpenAI chat section
+# ------------------------------------------------------------------
+st.markdown("<h2>Chat with the AI</h2>", unsafe_allow_html=True)
+prompt = st.text_area("Ask me anything…", height=80)
+if st.button("Send"):
+    with st.spinner("Thinking…"):
+        answer = ask_openai(prompt, max_tokens=4096)  # no hard limit – adjust as needed
+    st.success(answer)
+
+# ------------------------------------------------------------------
+# 5️⃣  Bottom navigation (demo)
+# ------------------------------------------------------------------
+st.markdown(
+    """
+    <div class="bottom-nav">
+        <div class="nav-item" onclick="location.reload();">🏠</div>
+        <div class="nav-item" onclick="alert('My Habits');">📋</div>
+        <div class="nav-item" onclick="alert('Analytics');">📈</div>
+        <div class="nav-item" onclick="alert('Calendar');">📅</div>
+        <div class="nav-item" onclick="alert('Profile');">👤</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ------------------------------------------------------------------
+# 6️⃣  Handle habit completion via custom endpoint
+# ------------------------------------------------------------------
+if st.experimental_get_query_params().get("event"):
+    event = st.experimental_get_query_params()["event"][0]
+    if event.startswith("complete_"):
+        habit_id = event.split("_")[1]
+        add_completion(st.session_state.habits, habit_id)
+        save_habits(st.session_state.habits)
+        st.experimental_set_query_params()  # clear query
+        st.rerun()
