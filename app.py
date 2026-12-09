@@ -1,62 +1,58 @@
+# ------------------------------------------------------------------
+# 0️⃣  Imports & constants
+# ------------------------------------------------------------------
+import streamlit as st
+import openai
 import uuid
 import json
 import os
-import streamlit as st
 from datetime import datetime
-import openai
+import pytz
 
 # ------------------------------------------------------------------
-# 0️⃣  OpenAI client – try the new API first, otherwise fall back
+# 1️⃣  OpenAI helper
 # ------------------------------------------------------------------
-try:
-    # New v1.0+ style
-    client = openai.OpenAI()
-    def ask_openai(prompt: str, *, model="gpt-4o-mini", max_tokens=4096, temperature=0.7):
-        resp = client.chat.completions.create(
+def ask_openai(prompt: str, model: str = "gpt-4o-mini", max_tokens: int = 4096, temperature: float = 0.7) -> str:
+    try:
+        # New OpenAI API (>=1.0.0)
+        response = openai.ChatCompletion.create(
             model=model,
             messages=[{"role": "user", "content": prompt}],
             max_tokens=max_tokens,
             temperature=temperature,
         )
-        return resp.choices[0].message.content
-except Exception:  # pragma: no cover – old API
-    # Old v0.x style – keeps the same interface we used before
-    def ask_openai(prompt: str, *, model="gpt-4o-mini", max_tokens=4096, temperature=0.7):
-        resp = openai.ChatCompletion.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=max_tokens,
-            temperature=temperature,
-        )
-        return resp.choices[0].message.content
+        return response.choices[0].message.content.strip()
+    except Exception as e:
+        return f"⚠️ Error: {e}"
 
 # ------------------------------------------------------------------
-# 1️⃣  Helpers & persistence
+# 2️⃣  Habit persistence helpers
 # ------------------------------------------------------------------
-DATA_FILE = "habits.json"
+HABITS_FILE = "habits.json"
 
-def load_habits():
-    if not os.path.exists(DATA_FILE):
+def load_habits() -> list:
+    if not os.path.exists(HABITS_FILE):
         return []
-    with open(DATA_FILE, "r", encoding="utf-8") as f:
+    with open(HABITS_FILE, "r", encoding="utf-8") as f:
         return json.load(f)
 
-def save_habits(habits):
-    with open(DATA_FILE, "w", encoding="utf-8") as f:
+def save_habits(habits: list):
+    with open(HABITS_FILE, "w", encoding="utf-8") as f:
         json.dump(habits, f, indent=2)
 
 def get_today() -> str:
-    return datetime.now().strftime("%Y-%m-%d")
+    return datetime.now(pytz.timezone("Asia/Kolkata")).strftime("%Y-%m-%d")
 
-def add_completion(habits, habit_id):
-    today = get_today()
+def add_completion(habits: list, habit_id: str):
     for h in habits:
-        if h["id"] == habit_id and today not in h.get("completed", []):
-            h.setdefault("completed", []).append(today)
+        if h["id"] == habit_id:
+            today = get_today()
+            if today not in h.get("completed", []):
+                h.setdefault("completed", []).append(today)
             break
 
 # ------------------------------------------------------------------
-# 2️⃣  Streamlit session state
+# 3️⃣  Session state initialization
 # ------------------------------------------------------------------
 if "habits" not in st.session_state:
     st.session_state.habits = load_habits()
@@ -64,7 +60,7 @@ if "new_habit" not in st.session_state:
     st.session_state.new_habit = False
 
 # ------------------------------------------------------------------
-# 3️⃣  Page layout – CSS first
+# 4️⃣  Custom CSS (embedded)
 # ------------------------------------------------------------------
 st.markdown(
     """
@@ -88,7 +84,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 4️⃣  Header
+# 5️⃣  Header
 # ------------------------------------------------------------------
 now = datetime.now()
 greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
@@ -96,7 +92,7 @@ st.markdown(f"<h1 style='text-align:center;'>{greet}!</h1>", unsafe_allow_html=T
 st.markdown(f"<h3 style='text-align:center;'>{now.strftime('%A, %B %d, %Y')}</h3>", unsafe_allow_html=True)
 
 # ------------------------------------------------------------------
-# 5️⃣  Progress ring
+# 6️⃣  Progress ring
 # ------------------------------------------------------------------
 def completion_percent(habits):
     if not habits:
@@ -120,7 +116,7 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 6️⃣  Habit list
+# 7️⃣  Habit list
 # ------------------------------------------------------------------
 st.markdown("<h2>My Habits</h2>", unsafe_allow_html=True)
 for h in st.session_state.habits:
@@ -141,7 +137,7 @@ for h in st.session_state.habits:
     )
 
 # ------------------------------------------------------------------
-# 7️⃣  Add‑habit form
+# 8️⃣  Add‑habit form
 # ------------------------------------------------------------------
 if st.session_state.new_habit:
     with st.expander("Add New Habit", expanded=True):
@@ -158,7 +154,7 @@ else:
         st.session_state.new_habit = True
 
 # ------------------------------------------------------------------
-# 8️⃣  Chat with the AI
+# 9️⃣  Chat with the AI
 # ------------------------------------------------------------------
 st.markdown("<h2>Chat with the AI</h2>", unsafe_allow_html=True)
 prompt = st.text_area("Ask me anything…", height=80)
@@ -168,7 +164,7 @@ if st.button("Send"):
     st.success(answer)
 
 # ------------------------------------------------------------------
-# 9️⃣  Bottom navigation (demo)
+# 🔟  Bottom navigation (demo)
 # ------------------------------------------------------------------
 st.markdown(
     """
@@ -184,13 +180,18 @@ st.markdown(
 )
 
 # ------------------------------------------------------------------
-# 0️⃣  Handle habit completion via custom endpoint
+# 1️⃣  Handle habit completion via custom endpoint
 # ------------------------------------------------------------------
-query = st.experimental_get_query_params()
-event = query.get("event", [None])[0]
+# Safe extraction of query params – works even on older Streamlit releases
+try:
+    query_params = st.experimental_get_query_params()
+except AttributeError:
+    query_params = {}
+
+event = query_params.get("event", [None])[0]
 if event and event.startswith("complete_"):
     habit_id = event.split("_")[1]
     add_completion(st.session_state.habits, habit_id)
     save_habits(st.session_state.habits)
-    st.experimental_set_query_params()
+    st.experimental_set_query_params()   # clear the event
     st.rerun()
