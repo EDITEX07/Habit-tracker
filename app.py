@@ -7,11 +7,8 @@ import google.generativeai as genai
 # 1️⃣  Gemini helper – pulls the API key and model name from secrets.toml
 # --------------------------------------------------------------------------- #
 def get_gemini_client() -> genai.GenerativeModel:
-    """Configure and return a Gemini model instance."""
-    # Configure the SDK once per request
+    """Configure the SDK and return a Gemini model instance."""
     genai.configure(api_key=st.secrets["GEMINI_API_KEY"])
-
-    # Use the model name from secrets.toml; fall back to the free tier
     model_name = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
     return genai.GenerativeModel(model_name)
 
@@ -23,7 +20,7 @@ def ask_gemini(prompt: str, history: list | None = None) -> str:
     if history is None:
         history = []
 
-    # Convert conversation history into the format the SDK expects
+    # Convert history into the format the SDK expects
     messages = [
         {"role": "user", "parts": [{"text": turn["user"]}]}
         for turn in history
@@ -42,9 +39,9 @@ def main() -> None:
     st.title("🤖 J.A.N.E. (Gemini Demo)")
     st.markdown(
         """
-        *J.A.N.E.* is a lightweight demo that talks to the free tier Gemini model.  
+        *J.A.N.E.* is a lightweight demo that talks to the free‑tier Gemini model.  
         Type a message, hit **Ask Gemini**, and see the reply.  
-        The conversation is stored in the session state and can be cleared or saved.
+        The conversation is stored in the session state and can be reset or saved.
         """
     )
 
