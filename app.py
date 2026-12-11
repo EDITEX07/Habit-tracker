@@ -1,45 +1,40 @@
+# app.py
 import json
 import streamlit as st
-from google_genai import GoogleGenerativeAIClient
-
-
-# --------------------------------------------------------------------------- #
-# Gemini client helper – reads the API key from .streamlit/secrets
-# --------------------------------------------------------------------------- #
-def get_gemini_client() -> GoogleGenerativeAIClient:
-    """Return a client configured with the Gemini API key."""
-    return GoogleGenerativeAIClient(api_key=st.secrets["GEMINI_API_KEY"])
-
+import google.generativeai as genai
 
 # --------------------------------------------------------------------------- #
-# Ask Gemini – uses the model name from secrets.toml (defaults to free tier)
+# 1️⃣  Gemini helper – pulls the API key and model name from secrets.toml
+# --------------------------------------------------------------------------- #
+def get_gemini_client() -> genai.GenerativeModel:
+    """Configure and return a Gemini model instance."""
+    # Configure the SDK once per request
+    genai.configure(api_key=st.secrets["GEMINI_API_KEY"])
+
+    # Use the model name from secrets.toml; fall back to the free tier
+    model_name = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
+    return genai.GenerativeModel(model_name)
+
+# --------------------------------------------------------------------------- #
+# 2️⃣  Ask Gemini – builds the message list and returns the reply text
 # --------------------------------------------------------------------------- #
 def ask_gemini(prompt: str, history: list | None = None) -> str:
-    """Send a prompt to Gemini, optionally with conversation history."""
-    model_name = st.secrets.get("GEMINI_MODEL", "gemini-2.5-flash")
-
+    """Send a prompt (and optional history) to Gemini and return the answer."""
     if history is None:
         history = []
 
-    contents = []
-    for turn in history:
-        contents.append(
-            {"role": "user", "parts": [{"text": turn["user"]}]}
-        )
-        contents.append(
-            {"role": "model", "parts": [{"text": turn["assistant"]}]}
-        )
-    contents.append({"role": "user", "parts": [{"text": prompt}]})
+    # Convert conversation history into the format the SDK expects
+    messages = [
+        {"role": "user", "parts": [{"text": turn["user"]}]}
+        for turn in history
+    ] + [{"role": "user", "parts": [{"text": prompt}]}]
 
-    response = get_gemini_client().models.generate_content(
-        model=model_name,
-        contents=contents,
-    )
+    client = get_gemini_client()
+    response = client.generate_content(messages)
     return response.text
 
-
 # --------------------------------------------------------------------------- #
-# Streamlit UI
+# 3️⃣  Streamlit UI
 # --------------------------------------------------------------------------- #
 def main() -> None:
     st.set_page_config(page_title="J.A.N.E. (Gemini Demo)", layout="centered")
@@ -98,7 +93,6 @@ def main() -> None:
         for turn in st.session_state.history:
             st.markdown(f"**You:** {turn['user']}")
             st.markdown(f"**J.A.N.E.:** {turn['assistant']}")
-
 
 if __name__ == "__main__":
     main()
